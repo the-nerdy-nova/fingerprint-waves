@@ -2,15 +2,22 @@
 
 Interactive light-and-wave simulations driven by your hand movement through a webcam.
 
+## Live site
+
+- **Angelic Energy:** https://the-nerdy-nova.github.io/fingerprint-waves/
+- **Fingerprint camera version:** https://the-nerdy-nova.github.io/fingerprint-waves/camera.html
+- **Original touch version:** https://the-nerdy-nova.github.io/fingerprint-waves/touch.html
+
 ## Files
 
-- **angelic-energy.html**: deep-space scene. Each moving fingertip pours out golden ribbons of light and sparks, light strings link your fingers, opening your hand brings up a halo, and pinching your thumb and index finger sends out a burst. Ripples bend the starlight.
+- **index.html** (Angelic Energy): deep-space scene. Each moving fingertip pours out golden ribbons of light and sparks, light strings link your fingers, opening your hand brings up a halo, and pinching your thumb and index finger sends out a burst. Ripples bend the starlight.
 - **camera.html**: a fingerprint rides on each fingertip, built from your own fingertip photos, and moving sends waves through it.
-- **index.html**: the original fingerprint plate, driven by touch or mouse.
+- **touch.html**: the original fingerprint plate, driven by touch or mouse.
+- **angelic-energy.html**: forwards the old address to the main page.
 
 ## How to run
 
-1. Download a file and open it in Chrome or Edge.
+1. Open the live site in Chrome or Edge (or download a file and open it).
 2. Press **Start camera** and allow camera access.
 3. Raise your hand, palm facing the camera.
 

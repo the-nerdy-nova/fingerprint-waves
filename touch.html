@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fingerprint Waves</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, precise, a little magical — a lab instrument that feels alive.
+   IDEA: the glass plate of a biometric scanner; your touch sends waves through the ridges.
+   PICTURE: a full fingerprint of ~40 ridges, displaced live by travelling waves from each touch.
+   COLOUR and TYPE: scanner-glass teal-black, pale aqua ridges, one coral accent at the touch; Manrope.
+   LAYOUT: modest title, the plate as the big picture, readouts and controls in one row beneath. */
+:root{color-scheme:light dark;--bg:light-dark(#eef3f2,#041416);--plate:light-dark(#ffffff,#071e21);--ink:light-dark(#0d2226,#dff3f1);--mute:light-dark(#4d6a6e,#86a8a6);--ridge:light-dark(#12343a,#bfeee8);--acc:#ff5d3d;--line:light-dark(#cddcda,#163a3e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:700}
+.lede{margin:0;color:var(--mute);max-width:62ch}
+.fig{position:relative;height:min(72vh,680px);min-height:360px;margin-top:20px;border-radius:22px;background:radial-gradient(ellipse at 50% 45%,var(--plate),var(--bg) 85%);border:1px solid var(--line);overflow:hidden;touch-action:none;cursor:crosshair}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.hint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);font-size:14px;color:var(--mute);background:color-mix(in srgb,var(--plate) 80%,transparent);padding:6px 14px;border-radius:99px;pointer-events:none;transition:opacity .6s;white-space:nowrap}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}
+.stat{padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--plate)}
+.stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat span{font-size:13px;color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:16px}
+label{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+input[type=range]{width:140px;accent-color:var(--acc);height:44px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+button{font:600 15px Manrope,sans-serif;min-height:44px;padding:0 16px;border:0;background:var(--plate);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.reset{border:1px solid var(--line);border-radius:12px}
+.note{font-size:13px;color:var(--mute);margin-top:18px;max-width:75ch}
+@media(max-width:600px){.fig{height:62vh}.stat b{font-size:20px}input[type=range]{width:110px}}
+</style></head><body>
+<main class="band">
+<h1>Touch the print and send waves through it</h1>
+<p class="lede">Move your finger across the scanner plate. Each movement sends a wave out through the ridges, and faster strokes make bigger waves. Press and hold to make the whole print expand.</p>
+<div class="fig" id="fig"><canvas id="cv"></canvas><div class="hint" id="hint">Touch or drag anywhere on the plate</div></div>
+<div class="row">
+ <div class="stat"><b id="sWaves">0</b><span>Live waves</span></div>
+ <div class="stat"><b id="sExp">1.00×</b><span>Expansion</span></div>
+ <div class="stat"><b id="sAmp">0.0</b><span>Wave energy</span></div>
+ <div class="stat"><b id="sPr">0.00</b><span>Touch pressure</span></div>
+</div>
+<div class="ctl">
+ <div class="seg" role="group" aria-label="Pattern">
+  <button id="pWhorl" aria-pressed="true">Whorl</button><button id="pLoop" aria-pressed="false">Loop</button><button id="pArch" aria-pressed="false">Arch</button>
+ </div>
+ <label for="spd">Wave speed <input id="spd" type="range" min="120" max="900" value="420"></label>
+ <label for="den">Ridges <input id="den" type="range" min="20" max="60" value="40"></label>
+ <button class="reset" id="rst">Calm the plate</button>
+</div>
+<p class="note">Browsers can't read the ridge data from a real fingerprint sensor; they only get a yes or no from it. This plate uses your touch (or mouse) as the finger instead. On screens that report it, pressing harder makes stronger waves.</p>
+</main>
+<script>
+{
+const fig=document.getElementById('fig'),cv=document.getElementById('cv'),cx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,pattern='whorl',ridges=[],waves=[],pointers=new Map(),expand=1,expTarget=1,energy=0,lastPr=0;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let speed=+$('spd').value,count=+$('den').value;
+
+function hash(n){const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s)}
+function noise(x){const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return hash(i)*(1-u)+hash(i+1)*u}
+
+// Build ridges in a unit space centred on the core (0,0); y down.
+function build(){
+ ridges=[];const N=count,pts=200;
+ for(let i=0;i<N;i++){
+  const t=(i+1)/N,line=[];
+  for(let j=0;j<=pts;j++){
+   const a=j/pts*Math.PI*2;let x,y;
+   if(pattern==='whorl'){
+    const r=t*(1+0.07*Math.sin(a*2+i*.3))+0.02*Math.sin(a*5+i);
+    x=Math.cos(a)*r*0.82; y=Math.sin(a)*r*1.05;
+   }else if(pattern==='loop'){
+    const r=t; const open=Math.max(0,Math.sin(a)); // stretch bottom into a slanted loop
+    x=Math.cos(a)*r*0.8+open*r*0.35*Math.cos(a*0.5); y=Math.sin(a)*r*0.9+open*open*r*0.55-0.1;
+   }else{
+    const u=j/pts*2-1; x=u*1.05; y=(t*2-1.05)*0.95-Math.exp(-u*u*3)*0.35*(1-Math.abs(t*2-1))+0.03*Math.sin(u*6+i);
+   }
+   // ridge endings: gaps where noise dips
+   const gap=noise(j*0.09+i*7.3)<0.13;
+   const edge=Math.hypot(x/0.9,y/1.1)>1.05;
+   line.push({x,y,gap:gap||edge});
+  }
+  ridges.push(line);
+ }
+}
+
+function resize(){
+ dpr=Math.min(devicePixelRatio||1,2);W=fig.clientWidth;H=fig.clientHeight;
+ cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
+}
+const ro=new ResizeObserver(resize);ro.observe(fig);
+
+const probe=document.createElement('i');probe.style.cssText='position:absolute;width:0;height:0;color:var(--ridge)';document.body.append(probe);
+function colors(){return{r:getComputedStyle(probe).color||'rgb(191,238,232)',a:'#ff5d3d'}}
+let col=colors();
+new MutationObserver(()=>{col=colors()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{col=colors()});
+
+function addWave(x,y,amp){
+ waves.push({x,y,t:performance.now(),amp:Math.min(amp,46)});
+ if(waves.length>48)waves.shift();
+}
+
+function local(e){const b=fig.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}}
+fig.addEventListener('pointerdown',e=>{
+ fig.setPointerCapture(e.pointerId);const p=local(e);
+ const pr=e.pressure&&e.pressure!==0.5?e.pressure:0.5;
+ pointers.set(e.pointerId,{...p,last:performance.now(),pr});
+ addWave(p.x,p.y,14+pr*20);$('hint').style.opacity=0;
+});
+fig.addEventListener('pointermove',e=>{
+ const s=pointers.get(e.pointerId);if(!s)return;
+ const p=local(e),now=performance.now(),dt=Math.max(now-s.last,1),d=Math.hypot(p.x-s.x,p.y-s.y);
+ const pr=e.pressure&&e.pressure!==0.5?e.pressure:0.5;
+ if(d>14||dt>90){addWave(p.x,p.y,6+Math.min(d/dt*9,30)*(0.6+pr));Object.assign(s,p,{last:now,pr})}
+ s.cur=p;s.pr=pr;
+});
+const up=e=>{pointers.delete(e.pointerId)};
+fig.addEventListener('pointerup',up);fig.addEventListener('pointercancel',up);
+
+function frame(now){
+ cx.clearRect(0,0,W,H);
+ // expansion: grows while held, relaxes on release
+ const held=pointers.size>0;
+ expTarget=held?Math.min(expTarget+0.004*pointers.size,1.6):1;
+ expand+=(expTarget-expand)*(held?0.04:0.06);
+ const base=Math.min(W*0.46,H*0.44)*expand,ox=W/2,oy=H/2;
+ // prune waves
+ const life=reduce?1200:3200;
+ waves=waves.filter(w=>now-w.t<life);
+ const wl=waves.map(w=>{const age=(now-w.t)/1000;return{x:w.x,y:w.y,front:age*speed,a:w.amp*Math.exp(-age*1.4)}});
+ energy=wl.reduce((s,w)=>s+w.a,0);
+ const k=0.06,wid=70;
+ cx.lineWidth=Math.max(1.2,base/count*0.42);cx.lineCap='round';
+ for(let i=0;i<ridges.length;i++){
+  const line=ridges[i];let open=false;
+  cx.beginPath();let maxd=0;
+  for(const pt of line){
+   if(pt.gap){open=false;continue}
+   let px=ox+pt.x*base,py=oy+pt.y*base,dx=0,dy=0;
+   for(const w of wl){
+    const vx=px-w.x,vy=py-w.y,d=Math.hypot(vx,vy)||1,o=d-w.front;
+    if(o>wid*2.5||o<-wid*2.5)continue;
+    const m=w.a*Math.exp(-(o*o)/(2*wid*wid))*Math.sin(o*k);
+    dx+=vx/d*m;dy+=vy/d*m;
+   }
+   // gentle breathing while held
+   if(held){const br=Math.sin(now/260-i*0.35)*2.2*(expand-1)*3;const r=Math.hypot(pt.x,pt.y)||1;dx+=pt.x/r*br;dy+=pt.y/r*br}
+   const m=Math.abs(dx)+Math.abs(dy);if(m>maxd)maxd=m;
+   if(open)cx.lineTo(px+dx,py+dy);else{cx.moveTo(px+dx,py+dy);open=true}
+  }
+  const heat=Math.min(Math.max(maxd-6,0)/30,1);
+  cx.globalAlpha=0.55+heat*0.45;
+  cx.strokeStyle=heat>0?mix(col.r,col.a,heat):col.r;
+  cx.stroke();
+ }
+ cx.globalAlpha=1;
+ // wave fronts
+ for(const w of wl){
+  if(w.a<0.6)continue;
+  cx.beginPath();cx.arc(w.x,w.y,Math.max(w.front,1),0,Math.PI*2);
+  cx.strokeStyle=col.a;cx.globalAlpha=Math.min(w.a/40,0.5);cx.lineWidth=1.5;cx.stroke();
+ }
+ cx.globalAlpha=1;
+ // fingertip glow
+ for(const p of pointers.values()){
+  const c=p.cur||p,g=cx.createRadialGradient(c.x,c.y,0,c.x,c.y,60+p.pr*40);
+  g.addColorStop(0,'rgba(255,93,61,.45)');g.addColorStop(1,'rgba(255,93,61,0)');
+  cx.fillStyle=g;cx.beginPath();cx.arc(c.x,c.y,100,0,Math.PI*2);cx.fill();
+  lastPr=p.pr;
+ }
+ // idle scanner sweep
+ if(!held&&!waves.length&&!reduce){
+  const y=oy-base*1.1+((now/2200)%1)*base*2.2;
+  const g=cx.createLinearGradient(0,y-30,0,y+2);g.addColorStop(0,'rgba(255,93,61,0)');g.addColorStop(1,'rgba(255,93,61,.35)');
+  cx.fillStyle=g;cx.fillRect(ox-base,y-30,base*2,32);
+ }
+ $('sWaves').textContent=wl.filter(w=>w.a>0.6).length;
+ $('sExp').textContent=expand.toFixed(2)+'×';
+ $('sAmp').textContent=energy.toFixed(1);
+ $('sPr').textContent=(held?lastPr:0).toFixed(2);
+ requestAnimationFrame(frame);
+}
+function hex(c){if(c.startsWith('#')){const n=parseInt(c.slice(1),16);return[n>>16&255,n>>8&255,n&255]}const m=c.match(/\d+/g);return m?m.slice(0,3).map(Number):[191,238,232]}
+function mix(a,b,t){const x=hex(a),y=hex(b);return`rgb(${x.map((v,i)=>Math.round(v+(y[i]-v)*t)).join(',')})`}
+
+const pats={pWhorl:'whorl',pLoop:'loop',pArch:'arch'};
+for(const id in pats)$(id).addEventListener('click',()=>{pattern=pats[id];for(const j in pats)$(j).setAttribute('aria-pressed',j===id);build()});
+$('spd').addEventListener('input',e=>{speed=+e.target.value});
+$('den').addEventListener('input',e=>{count=+e.target.value;build()});
+$('rst').addEventListener('click',()=>{waves=[];expTarget=1});
+resize();build();requestAnimationFrame(frame);
+}
+</script>
+</body></html>
