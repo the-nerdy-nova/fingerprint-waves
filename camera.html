@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fingerprint Waves – Camera</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, precise, a little magical — a lab instrument that feels alive.
+   IDEA: the glass plate of a biometric scanner, now watching your whole hand.
+   PICTURE: your camera image, dimmed, with a live fingerprint riding on each fingertip and waves rolling out from it.
+   COLOUR and TYPE: scanner-glass teal-black, pale aqua ridges, one coral accent where waves hit; Manrope.
+   LAYOUT: slim control bar, the full-bleed plate below, a fingerprint drawer that slides in from the right. */
+:root{color-scheme:dark;--bg:#041416;--plate:#071e21;--ink:#dff3f1;--mute:#8fb0ae;--ridge:#bfeee8;--acc:#ff5d3d;--line:#163a3e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px max(3vw,14px);border-bottom:1px solid var(--line);background:var(--plate)}
+h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
+button,.file{font:600 15px Manrope,sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;position:relative}
+button.main{background:var(--acc);border-color:var(--acc);color:#1a0703}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.5;cursor:wait}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.stage{position:relative;flex:1;min-height:280px;touch-action:none;overflow:hidden;cursor:crosshair;background:radial-gradient(ellipse at 50% 45%,#0a2a2e,var(--bg) 80%)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+video{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+.status{position:absolute;left:14px;bottom:14px;right:14px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
+.status span{background:rgba(4,20,22,.82);border:1px solid var(--line);padding:6px 12px;border-radius:99px;font-size:14px}
+.status #msg{color:var(--ink)}
+.panel{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--plate);border-left:1px solid var(--line);overflow:auto;padding:18px 18px 28px;z-index:5;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
+.panel[hidden]{display:none}
+.ph{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+h2{font-size:22px;margin:0 auto 0 0}
+.panel p{color:var(--mute);margin:8px 0 14px;font-size:15px}
+.slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.slot{flex-direction:column;gap:4px;padding:6px 4px;min-height:0;border-radius:12px}
+.slot canvas{width:100%;aspect-ratio:1;display:block}
+.slot span{font-size:13px;font-weight:600}
+.slot[aria-pressed=true]{background:transparent;color:var(--ink);border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.pv{margin-top:6px}
+.pv canvas{width:100%;display:block;border-radius:12px;touch-action:none;cursor:crosshair;background:#000}
+.pv:empty{display:none}
+label.rng{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+input[type=range]{flex:1;accent-color:var(--acc);height:44px}
+.small{font-size:13px!important}
+@media(max-width:600px){h1{font-size:17px;width:100%}.bar button{padding:0 12px;font-size:14px}}
+</style></head><body>
+<header class="bar">
+ <h1>Fingerprint Waves</h1>
+ <button class="main" id="cam">Start camera</button>
+ <button id="vid" aria-pressed="true">Camera image</button>
+ <button id="open">Your fingerprints</button>
+ <button id="calm">Calm</button>
+</header>
+<div class="stage" id="stage">
+ <video id="video" playsinline muted></video>
+ <canvas id="cv"></canvas>
+ <div class="status"><span id="msg">Camera is off. Press Start camera, or drag on the screen with up to five fingers.</span><span id="stat">0 fingertips · 0 waves</span></div>
+</div>
+<aside class="panel" id="panel" hidden aria-label="Your fingerprints">
+ <div class="ph"><h2>Your fingerprints</h2><button id="close">Done</button></div>
+ <p>Pick a finger below, add a close, sharp photo, then tap the centre of that fingertip’s pad. Drag outward from the centre instead of tapping to set the size. The next finger is picked for you.</p>
+ <div class="slots" id="slots"></div>
+ <div class="row">
+  <label class="file">Add a photo<input type="file" id="file" accept="image/*"></label>
+  <button id="reset">Use drawn patterns</button>
+ </div>
+ <div class="pv" id="pvWrap"></div>
+ <label class="rng" for="rsz">Ridge size <input type="range" id="rsz" min="5" max="14" step="0.5" value="8"></label>
+ <p class="small">Photos are processed on this device only. Nothing is uploaded or saved, and they are gone when you close the page.</p>
+</aside>
+<script>
+{
+const LIB='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const NAMES=['Thumb','Index','Middle','Ring','Little'],PATS=['whorl','loop','whorl','loop','arch'];
+const TIPS=[4,8,12,16,20],RIDGE='#bfeee8',ACC='#ff5d3d';
+const $=id=>document.getElementById(id);
+const stage=$('stage'),cv=$('cv'),cx=cv.getContext('2d'),video=$('video');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W=0,H=0,dpr=1,waves=[],tips=new Map(),showVid=true,hl=null,stream=null,lastVT=-1,camState='off',pinch={};
+
+/* ---------- drawn fingerprint patterns (unit space, finger points to -y) ---------- */
+function hash(n){const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s)}
+function noise(x){const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return hash(i)*(1-u)+hash(i+1)*u}
+function build(pattern,seed){
+ const N=20,P=96,lines=[];
+ for(let i=0;i<N;i++){
+  const t=(i+1)/N,line=[];
+  for(let j=0;j<=P;j++){
+   const a=j/P*Math.PI*2;let x,y;
+   if(pattern==='whorl'){const r=t*(1+0.07*Math.sin(a*2+i*.3+seed))+0.02*Math.sin(a*5+i);x=Math.cos(a)*r*0.8;y=Math.sin(a)*r;}
+   else if(pattern==='loop'){const o=Math.max(0,Math.sin(a));x=Math.cos(a)*t*0.78+o*t*0.3*Math.cos(a*0.5);y=Math.sin(a)*t*0.85+o*o*t*0.5-0.1;}
+   else{const u=j/P*2-1;x=u*0.95;y=(t*2-1.05)*0.95-Math.exp(-u*u*3)*0.35*(1-Math.abs(t*2-1))+0.03*Math.sin(u*6+i);}
+   const gap=noise(j*0.12+i*7.3+seed*13)<0.13||(x/0.8)**2+y*y>1.0;
+   line.push(x,y,gap?1:0);
+  }
+  lines.push(line);
+ }
+ return{type:'lines',lines};
+}
+const prints=PATS.map((p,i)=>build(p,i));
+const sources=[null,null,null,null,null];
+
+/* ---------- photo → ridge points ---------- */
+function blur(a,S,sig){
+ const r=Math.max(1,Math.round((Math.sqrt(4*sig*sig+1)-1)/2)),w=2*r+1;let x=Float32Array.from(a);const t=new Float32Array(S*S);
+ for(let p=0;p<3;p++){
+  for(let y=0;y<S;y++){const o=y*S;let acc=0;for(let i=-r;i<=r;i++)acc+=x[o+Math.min(Math.max(i,0),S-1)];
+   for(let k=0;k<S;k++){t[o+k]=acc/w;acc+=x[o+Math.min(k+r+1,S-1)]-x[o+Math.max(k-r,0)]}}
+  for(let k=0;k<S;k++){let acc=0;for(let i=-r;i<=r;i++)acc+=t[Math.min(Math.max(i,0),S-1)*S+k];
+   for(let y=0;y<S;y++){x[y*S+k]=acc/w;acc+=t[Math.min(y+r+1,S-1)*S+k]-t[Math.max(y-r,0)*S+k]}}
+ }
+ return x;
+}
+// Ridge enhancement: band-pass, then smooth along each ridge's own direction so broken ridges join up.
+function extract(src){
+ const S=320,N=S*S,c=document.createElement('canvas');c.width=c.height=S;
+ const g=c.getContext('2d',{willReadFrequently:true});
+ g.drawImage(src.img,src.cx-src.r,src.cy-src.r,src.r*2,src.r*2,0,0,S,S);
+ const d=g.getImageData(0,0,S,S).data,L=new Float32Array(N);
+ for(let i=0;i<N;i++)L[i]=d[i*4]*0.25+d[i*4+1]*0.6+d[i*4+2]*0.15;
+ const per=+$('rsz').value,lo=blur(L,S,per*0.9),hi=blur(L,S,1.2),band=new Float32Array(N);
+ for(let i=0;i<N;i++)band[i]=hi[i]-lo[i];
+ const sx=new Float32Array(N),sy=new Float32Array(N);
+ for(let y=1;y<S-1;y++)for(let x=1;x<S-1;x++){const i=y*S+x,gx=(band[i+1]-band[i-1])/2,gy=(band[i+S]-band[i-S])/2;sx[i]=gx*gx-gy*gy;sy[i]=2*gx*gy}
+ const bx=blur(sx,S,per*1.5),by=blur(sy,S,per*1.5),sm=new Float32Array(N);
+ const at=(x,y)=>{x=Math.min(Math.max(x,0),S-1.001);y=Math.min(Math.max(y,0),S-1.001);const i=x|0,j=y|0,fx=x-i,fy=y-j,o=j*S+i;
+  return band[o]*(1-fx)*(1-fy)+band[o+1]*fx*(1-fy)+band[o+S]*(1-fx)*fy+band[o+S+1]*fx*fy};
+ for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x,th=0.5*Math.atan2(by[i],bx[i])+Math.PI/2,c1=Math.cos(th),s1=Math.sin(th);
+  let acc=0;for(let k=-7;k<=7;k++)acc+=at(x+k*c1,y+k*s1);sm[i]=acc/15}
+ const v=blur(sm.map(q=>q*q),S,per*1.5),pts=[];
+ for(let y=1;y<S;y+=3)for(let x=1;x<S;x+=3){
+  const u=x/S*2-1,w=y/S*2-1;if((u/0.82)**2+w*w>0.96)continue;
+  const i=y*S+x;if(sm[i]/Math.sqrt(v[i]+1e-3)>0.45)pts.push(u,w);
+ }
+ return{type:'pts',pts:new Float32Array(pts)};
+}
+
+/* ---------- waves ---------- */
+function addWave(x,y,amp){waves.push({x,y,t:performance.now(),amp:Math.min(amp,48)});if(waves.length>40)waves.shift()}
+let wl=[],all=[];
+function disp(px,py){
+ let dx=0,dy=0;
+ for(let n=0;n<wl.length;n++){const w=wl[n],vx=px-w.x,vy=py-w.y,d=Math.sqrt(vx*vx+vy*vy)||1,o=d-w.front;
+  if(o>140||o<-140)continue;const m=w.a*Math.exp(-o*o/7200)*Math.sin(o*0.07);dx+=vx/d*m;dy+=vy/d*m}
+ D[0]=dx;D[1]=dy;
+}
+const D=[0,0];
+function mix(t){const a=[191,238,232],b=[255,93,61];return`rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`}
+
+/* ---------- fingertips (camera or touch) ---------- */
+function updateTip(id,slot,x,y,ang,R,now){
+ let t=tips.get(id);
+ if(!t){t={x,y,ex:x,ey:y,et:now,ax:Math.cos(ang),ay:Math.sin(ang),R,slot,alpha:0};tips.set(id,t);addWave(x,y,16)}
+ t.x+=(x-t.x)*0.6;t.y+=(y-t.y)*0.6;t.ax+=(Math.cos(ang)-t.ax)*0.4;t.ay+=(Math.sin(ang)-t.ay)*0.4;
+ t.R+=(R-t.R)*0.25;t.seen=now;t.slot=slot;
+ const d=Math.hypot(t.x-t.ex,t.y-t.ey),dt=now-t.et;
+ if(d>16&&dt>55){addWave(t.x,t.y,5+Math.min(d/dt*10,30));t.ex=t.x;t.ey=t.y;t.et=now}
+ else if(dt>900){t.et=now}
+}
+const pointers=new Map();
+function local(e){const b=stage.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}}
+stage.addEventListener('pointerdown',e=>{
+ stage.setPointerCapture(e.pointerId);
+ const used=new Set([...pointers.values()].map(p=>p.slot));let slot=0;while(used.has(slot)&&slot<4)slot++;
+ pointers.set(e.pointerId,{...local(e),slot,exp:1});
+});
+stage.addEventListener('pointermove',e=>{const p=pointers.get(e.pointerId);if(p)Object.assign(p,local(e))});
+const up=e=>pointers.delete(e.pointerId);
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+
+/* ---------- camera + hand tracking ---------- */
+function msg(t){$('msg').textContent=t}
+async function startCam(){
+ if(camState!=='off'){stopCam();return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('This page can’t reach the camera here. Open the file directly in Chrome or Edge.');return}
+ $('cam').disabled=true;camState='starting';msg('Asking to use the camera…');
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false})}
+ catch(e){camState='off';$('cam').disabled=false;
+  msg(e.name==='NotAllowedError'?'Camera permission was refused. Allow it in the address bar and try again.':e.name==='NotFoundError'?'No camera was found on this device.':'The camera could not start ('+e.name+').');return}
+ video.srcObject=stream;await video.play();
+ $('cam').textContent='Stop camera';$('cam').disabled=false;camState='on';
+ if(!hl){
+  msg('Loading hand tracking (about 10 MB, first time only)…');
+  try{
+   const v=await import(LIB+'/vision_bundle.mjs');
+   const fs=await v.FilesetResolver.forVisionTasks(LIB+'/wasm');
+   const opt=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:0.5,minTrackingConfidence:0.5});
+   try{hl=await v.HandLandmarker.createFromOptions(fs,opt('GPU'))}catch{hl=await v.HandLandmarker.createFromOptions(fs,opt('CPU'))}
+  }catch(e){msg('Hand tracking could not load. Check your internet connection and reload.');console.error(e);return}
+ }
+ msg('Hold your hand up to the camera, palm facing it.');
+}
+function stopCam(){
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;camState='off';
+ $('cam').textContent='Start camera';msg('Camera is off. Press Start camera, or drag on the screen with up to five fingers.');
+}
+function videoRect(){const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh}}
+function track(now){
+ if(!hl||camState!=='on'||video.readyState<2||video.currentTime===lastVT)return;
+ lastVT=video.currentTime;
+ let res;try{res=hl.detectForVideo(video,now)}catch(e){return}
+ const r=videoRect(),S=p=>({x:r.ox+(1-p.x)*r.dw,y:r.oy+p.y*r.dh});
+ if(!res.landmarks.length){msg('Looking for your hand…');return}
+ msg(res.landmarks.length>1?'Both hands tracked. Spread your fingers to expand, pinch for a big wave.':'Hand tracked. Spread your fingers to expand, pinch for a big wave.');
+ res.landmarks.forEach((lm,h)=>{
+  const P=lm.map(S),palm=Math.hypot(P[0].x-P[9].x,P[0].y-P[9].y)||1;
+  const open=Math.hypot(P[4].x-P[20].x,P[4].y-P[20].y)/palm;
+  const exp=Math.min(Math.max(0.7+(open-0.9)*0.55,0.7),1.65);
+  const pr=Math.hypot(P[4].x-P[8].x,P[4].y-P[8].y)/palm;
+  if(pr<0.25&&!pinch[h]){pinch[h]=true;addWave((P[4].x+P[8].x)/2,(P[4].y+P[8].y)/2,48)}else if(pr>0.4)pinch[h]=false;
+  TIPS.forEach((li,f)=>{const p=P[li],q=P[li-1];
+   updateTip('h'+h+'f'+f,f,p.x,p.y,Math.atan2(p.y-q.y,p.x-q.x),Math.min(Math.max(palm*0.16,22,),150)*exp,now)});
+ });
+}
+
+/* ---------- drawing ---------- */
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=stage.clientWidth;H=stage.clientHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
+const ro=new ResizeObserver(resize);ro.observe(stage);
+
+function drawField(){
+ const gap=26,step=10;cx.lineWidth=1.2;
+ for(let y=gap/2;y<H+gap;y+=gap){
+  cx.beginPath();let mx=0;
+  for(let x=-step;x<=W+step;x+=step){const yy=y+Math.sin(x*0.012+y*0.03)*4;disp(x,yy);D[0]*=0.55;D[1]*=0.55;const m=Math.abs(D[0])+Math.abs(D[1]);if(m>mx)mx=m;
+   x<0?cx.moveTo(x+D[0],yy+D[1]):cx.lineTo(x+D[0],yy+D[1])}
+  const h=Math.min(mx/30,1);cx.globalAlpha=0.13+h*0.5;cx.strokeStyle=mix(h);cx.stroke();
+ }
+ cx.globalAlpha=1;
+}
+function drawTip(t){
+ const R0=t.R*1.3+150;wl=all.filter(w=>Math.abs(Math.hypot(w.x-t.x,w.y-t.y)-w.front)<R0);
+ const P=prints[t.slot],R=t.R,rot=Math.atan2(t.ay,t.ax)+Math.PI/2,c=Math.cos(rot),s=Math.sin(rot);
+ cx.globalAlpha=t.alpha;
+ const g=cx.createRadialGradient(t.x,t.y,R*0.2,t.x,t.y,R*1.25);g.addColorStop(0,'rgba(4,20,22,.78)');g.addColorStop(1,'rgba(4,20,22,0)');
+ cx.fillStyle=g;cx.beginPath();cx.arc(t.x,t.y,R*1.25,0,Math.PI*2);cx.fill();
+ if(P.type==='lines'){
+  cx.lineWidth=Math.max(1,R/26);cx.lineCap='round';
+  for(const L of P.lines){
+   cx.beginPath();let open=false,mx=0;
+   for(let j=0;j<L.length;j+=3){if(L[j+2]){open=false;continue}
+    const x=t.x+R*(L[j]*c-L[j+1]*s),y=t.y+R*(L[j]*s+L[j+1]*c);disp(x,y);
+    const m=Math.abs(D[0])+Math.abs(D[1]);if(m>mx)mx=m;
+    open?cx.lineTo(x+D[0],y+D[1]):(cx.moveTo(x+D[0],y+D[1]),open=true)}
+   const h=Math.min(Math.max(mx-4,0)/26,1);cx.strokeStyle=mix(h);cx.globalAlpha=t.alpha*(0.7+h*0.3);cx.stroke();
+  }
+ }else{
+  const a=P.pts,sz=Math.max(1.2,R*0.024),calm=new Path2D(),hot=new Path2D();
+  for(let j=0;j<a.length;j+=2){const x=t.x+R*(a[j]*c-a[j+1]*s),y=t.y+R*(a[j]*s+a[j+1]*c);disp(x,y);
+   (Math.abs(D[0])+Math.abs(D[1])>9?hot:calm).rect(x+D[0]-sz/2,y+D[1]-sz/2,sz,sz)}
+  cx.fillStyle=RIDGE;cx.fill(calm);cx.fillStyle=ACC;cx.fill(hot);
+ }
+ cx.globalAlpha=t.alpha*0.9;cx.fillStyle='rgba(223,243,241,.9)';cx.font='600 12px Manrope,sans-serif';cx.textAlign='center';
+ cx.fillText(NAMES[t.slot],t.x,t.y+R*1.18+12);
+ cx.globalAlpha=1;
+}
+function frame(now){
+ track(now);
+ for(const[id,p]of pointers){p.exp=Math.min(p.exp+0.006,1.6);updateTip('p'+id,p.slot,p.x,p.y,-Math.PI/2,Math.min(Math.max(Math.min(W,H)*0.08,40),90)*p.exp,now)}
+ for(const[id,t]of tips){const live=now-t.seen<150;t.alpha+=((live?1:0)-t.alpha)*0.2;if(!live&&t.alpha<0.02)tips.delete(id)}
+ const life=reduce?1200:3000;waves=waves.filter(w=>now-w.t<life);
+ all=waves.map(w=>{const age=(now-w.t)/1000;return{x:w.x,y:w.y,front:age*420,a:w.amp*Math.exp(-age*1.3)}}).filter(w=>w.a>0.3);wl=all;
+ cx.clearRect(0,0,W,H);
+ if(showVid&&camState==='on'&&video.readyState>=2){const r=videoRect();cx.save();cx.globalAlpha=0.42;cx.translate(r.ox+r.dw,r.oy);cx.scale(-1,1);cx.drawImage(video,0,0,r.dw,r.dh);cx.restore()}
+ drawField();
+ cx.lineWidth=1.5;for(const w of all){if(w.a<1)continue;cx.beginPath();cx.arc(w.x,w.y,Math.max(w.front,1),0,Math.PI*2);cx.strokeStyle=ACC;cx.globalAlpha=Math.min(w.a/45,0.45);cx.stroke()}
+ cx.globalAlpha=1;
+ for(const t of tips.values())drawTip(t);
+ const live=[...tips.values()].filter(t=>now-t.seen<150).length;
+ $('stat').textContent=live+(live===1?' fingertip · ':' fingertips · ')+all.filter(w=>w.a>1).length+' waves';
+ requestAnimationFrame(frame);
+}
+
+/* ---------- fingerprint drawer ---------- */
+let sel=0,img=null,marks=[],drag=null,lastR=0;
+function thumb(i){
+ const c=$('th'+i),g=c.getContext('2d'),S=c.width=c.height=96,P=prints[i],R=S*0.42;
+ g.clearRect(0,0,S,S);g.fillStyle=RIDGE;g.strokeStyle=RIDGE;g.lineWidth=1.2;
+ if(P.type==='lines'){for(const L of P.lines){g.beginPath();let o=false;for(let j=0;j<L.length;j+=3){if(L[j+2]){o=false;continue}const x=S/2+L[j]*R,y=S/2+L[j+1]*R;o?g.lineTo(x,y):(g.moveTo(x,y),o=true)}g.stroke()}}
+ else{const a=P.pts;for(let j=0;j<a.length;j+=2)g.fillRect(S/2+a[j]*R,S/2+a[j+1]*R,1.1,1.1)}
+}
+$('slots').innerHTML=NAMES.map((n,i)=>`<button class="slot" id="sl${i}" aria-pressed="${i===0}"><canvas id="th${i}"></canvas><span>${n}</span></button>`).join('');
+function pick(i){sel=i;NAMES.forEach((_,j)=>$('sl'+j).setAttribute('aria-pressed',j===i))}
+NAMES.forEach((_,i)=>{$('sl'+i).addEventListener('click',()=>pick(i));thumb(i)});
+function drawPv(){
+ const c=$('pv');if(!c||!img)return;const w=c.clientWidth,h=w*img.height/img.width;
+ c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+ g.drawImage(img,0,0,w,h);const k=w/img.width;
+ for(const m of [...marks,...(drag?[drag]:[])]){g.beginPath();g.arc(m.cx*k,m.cy*k,m.r*k,0,Math.PI*2);g.lineWidth=2.5;g.strokeStyle=ACC;g.stroke();
+  if(m.slot!=null){g.font='600 13px Manrope,sans-serif';g.fillStyle='#fff';g.textAlign='center';g.fillText(NAMES[m.slot],m.cx*k,m.cy*k-m.r*k-6)}}
+}
+function pvPoint(e){const c=$('pv'),b=c.getBoundingClientRect(),k=img.width/b.width;return{x:(e.clientX-b.left)*k,y:(e.clientY-b.top)*k}}
+$('file').addEventListener('change',e=>{
+ const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),im=new Image();
+ im.onload=()=>{img=im;marks=[];lastR=0;
+  $('pvWrap').innerHTML='<canvas id="pv" aria-label="Your photo. Tap the centre of a fingertip."></canvas>';
+  const c=$('pv');
+  c.addEventListener('pointerdown',ev=>{c.setPointerCapture(ev.pointerId);const p=pvPoint(ev);drag={cx:p.x,cy:p.y,r:lastR||img.width*0.1,moved:false}; drawPv()});
+  c.addEventListener('pointermove',ev=>{if(!drag)return;const p=pvPoint(ev),r=Math.hypot(p.x-drag.cx,p.y-drag.cy);if(r>img.width*0.03){drag.r=r;drag.moved=true}drawPv()});
+  c.addEventListener('pointerup',()=>{if(!drag)return;const m={cx:drag.cx,cy:drag.cy,r:drag.r,slot:sel};drag=null;lastR=m.r;
+   marks=marks.filter(x=>x.slot!==sel);marks.push(m);sources[sel]={img,cx:m.cx,cy:m.cy,r:m.r};prints[sel]=extract(sources[sel]);thumb(sel);
+   pick((sel+1)%5);drawPv()});
+  requestAnimationFrame(drawPv);
+ };
+ im.src=u;e.target.value='';
+});
+$('rsz').addEventListener('change',()=>{sources.forEach((s,i)=>{if(s){prints[i]=extract(s);thumb(i)}})});
+$('reset').addEventListener('click',()=>{PATS.forEach((p,i)=>{prints[i]=build(p,i);sources[i]=null;thumb(i)});marks=[];drawPv()});
+$('open').addEventListener('click',()=>{$('panel').hidden=false;drawPv();$('close').focus()});
+$('close').addEventListener('click',()=>{$('panel').hidden=true;$('open').focus()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('panel').hidden)$('close').click()});
+new ResizeObserver(()=>drawPv()).observe($('panel'));
+
+$('cam').addEventListener('click',startCam);
+$('vid').addEventListener('click',()=>{showVid=!showVid;$('vid').setAttribute('aria-pressed',showVid)});
+$('calm').addEventListener('click',()=>{waves=[]});
+resize();requestAnimationFrame(frame);
+}
+</script>
+</body></html>
